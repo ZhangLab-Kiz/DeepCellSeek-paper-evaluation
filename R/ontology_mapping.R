@@ -1,0 +1,69 @@
+if (!requireNamespace("rols", quietly = TRUE)) {
+  stop("Package 'rols' is required. Please install it first.")
+}
+
+create_celltype_mapping <- function(csv_file, mapping_file = NULL) {
+  if (missing(csv_file)) {
+    stop("csv_file is required.")
+  }
+  if (is.null(mapping_file) || mapping_file == "") {
+    stop("mapping_file is required. Please provide an output csv path.")
+  }
+
+  d <- read.csv(csv_file, as.is = TRUE, na.strings = TRUE)
+  d[] <- lapply(d, function(x) if (is.character(x)) gsub("_", " ", x) else x)
+
+  exclude_cols <- c("cell_id", "cellname", "barcode", "cluster", "seurat_clusters")
+  celltype_cols <- setdiff(colnames(d), exclude_cols)
+
+  all_celltypes <- c()
+  for (col in celltype_cols) {
+    all_celltypes <- c(all_celltypes, d[[col]])
+  }
+
+  normalize_celltype <- function(x) {
+    trimws(sub("cells", "cell", tolower(x)))
+  }
+
+  ctlist <- sort(unique(normalize_celltype(all_celltypes)))
+  ctlist <- ctlist[!is.na(ctlist) & ctlist != ""]
+
+  if (file.exists(mapping_file)) {
+    existing_mapping <- read.csv(mapping_file, as.is = TRUE, header = TRUE)
+  } else {
+    existing_mapping <- data.frame(
+      original_name = character(),
+      standardized_name = character(),
+      obo_id = character(),
+      stringsAsFactors = FALSE
+    )
+  }
+
+  existing_mapping$original_name <- normalize_celltype(existing_mapping$original_name)
+  ct_to_map <- ctlist[!ctlist %in% existing_mapping$original_name]
+
+  if (length(ct_to_map) > 0) {
+    new_mappings <- t(sapply(ct_to_map, function(i) {
+      tryCatch({
+        search_result <- as(rols::olsSearch(rols::OlsSearch(q = i, ontology = "cl")), "data.frame")
+        cl_results <- search_result[grep("CL:", search_result$obo_id), ]
+        if (nrow(cl_results) > 0) {
+          return(c(i, cl_results[1, "label"], cl_results[1, "obo_id"]))
+        }
+        return(c(i, i, NA))
+      }, error = function(e) {
+        return(c(i, i, NA))
+      })
+    }))
+
+    new_mappings <- as.data.frame(new_mappings, stringsAsFactors = FALSE)
+    colnames(new_mappings) <- c("original_name", "standardized_name", "obo_id")
+
+    updated_mapping <- rbind(existing_mapping, new_mappings)
+    write.csv(updated_mapping, mapping_file, row.names = FALSE)
+  } else {
+    updated_mapping <- existing_mapping
+  }
+
+  return(updated_mapping)
+}

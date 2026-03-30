@@ -1,0 +1,12 @@
+.Rhistory
+.RData
+.Rproj.user/
+
+# Generated outputs
+*.csv
+*.tsv
+*.txt
+
+# OS/editor
+.DS_Store
+.vscode/
